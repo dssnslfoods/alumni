@@ -20,6 +20,19 @@ function fileSafe(value) {
     .slice(0, 40);
 }
 
+/**
+ * Follow-up states that mean the person has died. The built-in key is
+ * `deceased`, but administrators can define their own follow-up options, so an
+ * option labelled ถึงแก่กรรม or เสียชีวิต counts too.
+ */
+export function deceasedStateKeys(followUpOptions = []) {
+  const keys = new Set(["deceased"]);
+  followUpOptions.forEach((opt) => {
+    if (/ถึงแก่กรรม|เสียชีวิต/.test(String(opt?.label || ""))) keys.add(opt.key);
+  });
+  return keys;
+}
+
 export function photoFolder(batch) {
   return `batch-${String(batch).padStart(2, "0")}`;
 }
@@ -36,7 +49,7 @@ export function photoFolder(batch) {
  * Returns `{ rows, newCodes }` — callers that persist codes should write
  * `newCodes` back to the database.
  */
-export function buildHandoffRows(records, { allRecords } = {}) {
+export function buildHandoffRows(records, { allRecords, deceasedStates = deceasedStateKeys() } = {}) {
   const maxSeq = new Map();
   (allRecords || records).forEach((record) => {
     if (record.handoffCode) {
@@ -84,6 +97,7 @@ export function buildHandoffRows(records, { allRecords } = {}) {
       firstName,
       lastName,
       hasPhoto,
+      deceased: deceasedStates.has(record.followUp?.state),
       lowResolution: hasPhoto && record.photo?.print?.quality === "low",
       photoPath: hasPhoto ? `photos/${photoFolder(record.batch)}/${code}-${fileSafe(firstName)}-${fileSafe(lastName)}.jpg` : ""
     };
@@ -130,6 +144,8 @@ function primaryContact(record) {
 
 const HIGHLIGHT_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF3CD" } };
 const HIGHLIGHT_HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFC107" } };
+const MEMORIAL_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE4DDEE" } };
+const MEMORIAL_MARK_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6B5B8A" } };
 const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2E5939" } };
 const HEADER_FONT = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
 const STRIPE_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F5F5" } };
@@ -171,6 +187,8 @@ const LAYOUT_COLUMNS = [
   ["ตำแหน่งวิชาการ", (row) => row.record.wasFaculty ? (row.record.facultyTitle || "อาจารย์") : "", 18],
   ["ศิษย์เก่าดีเด่น", (row) => row.record.outstandingAlumni ? "ใช่" : "", 14, { highlight: true }],
   ["ปี พ.ศ. ที่ได้รับ", (row) => row.record.outstandingAlumni ? (row.record.outstandingYear === "n/a" ? "จำไม่ได้" : (row.record.outstandingYear || "")) : "", 16],
+  // From the follow-up status, so the designer can lay these people out as memorials.
+  ["ถึงแก่กรรม", (row) => (row.deceased ? "ใช่" : ""), 12, { highlight: true }],
   ["ประเภทช่องทางติดต่อ", (row) => { const c = primaryContact(row.record); return c ? (CONTACT_LABELS[c.type] || c.type) : ""; }, 20],
   ["ช่องทางติดต่อ", (row) => { const c = primaryContact(row.record); return c?.value || ""; }, 28],
   ["มีรูป", (row) => (row.hasPhoto ? "มี" : "ไม่มี — ใช้ภาพคณะแทน"), 20],
@@ -207,6 +225,17 @@ export function buildHandoffWorkbook(rows, { generatedBy, generatedAt } = {}) {
       const cell = sheet.getRow(index + 2).getCell(LAYOUT_COLUMNS.length);
       cell.font = { size: 10, color: { argb: "FFA73F3A" }, bold: true };
     }
+  });
+
+  // People who have died: the whole row in a memorial tint, the flag itself solid.
+  const deceasedCol = LAYOUT_COLUMNS.findIndex(([header]) => header === "ถึงแก่กรรม") + 1;
+  rows.forEach((row, index) => {
+    if (!row.deceased) return;
+    const excelRow = sheet.getRow(index + 2);
+    for (let c = 1; c <= LAYOUT_COLUMNS.length; c++) excelRow.getCell(c).fill = MEMORIAL_FILL;
+    const mark = excelRow.getCell(deceasedCol);
+    mark.fill = MEMORIAL_MARK_FILL;
+    mark.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
   });
 
   const summary = handoffSummary(rows);
@@ -341,6 +370,7 @@ export function buildReadme(rows, { generatedBy, generatedAt, batches } = {}) {
     `จำนวนคน    : ${summary.totals.people}`,
     `มีรูป       : ${summary.totals.photos}`,
     `ใช้ภาพคณะแทน : ${summary.totals.placeholders}`,
+    `ถึงแก่กรรม   : ${rows.filter((row) => row.deceased).length}`,
     "",
     "สิ่งที่อยู่ในชุดนี้",
     "-----------------------------------------------------------",
@@ -366,6 +396,8 @@ export function buildReadme(rows, { generatedBy, generatedAt, batches } = {}) {
     "* ช่องทางติดต่อเลือกได้อย่างเดียว (อีเมล / LINE / โทรศัพท์)",
     "  คอลัมน์ ประเภทช่องทางติดต่อ บอกว่าเป็นช่องทางใด ใช้เลือกไอคอนให้ตรง",
     "  คอลัมน์ ช่องทางติดต่อ คือค่าที่จะพิมพ์ลงหนังสือ",
+    "* คอลัมน์ ถึงแก่กรรม = ใช่ สำหรับผู้ที่สถานะติดตามเป็นถึงแก่กรรม/เสียชีวิต",
+    "  ใช้จัดหน้าแบบไว้อาลัยได้ ในไฟล์ Excel แถวของผู้ถึงแก่กรรมระบายสีม่วงอ่อนไว้ทั้งแถว",
     "* คนที่ไม่มีรูป ช่องไฟล์รูปจะว่าง ให้ใช้ภาพคณะแทนตามที่เจ้าตัวเลือกไว้",
     "  รายชื่อทั้งหมดดูได้ในชีต ต้องใช้ภาพคณะแทน",
     "* รูปทุกไฟล์ผ่านการเตรียมสำหรับงานพิมพ์มาแล้ว:",

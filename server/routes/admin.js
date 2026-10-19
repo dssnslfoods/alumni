@@ -65,6 +65,7 @@ import { deleteAllPhotos, deletePhoto, deletePhotosByBatch, normalizePhoto, stor
 import {
   buildDataMergeCsv,
   buildHandoffRows,
+  deceasedStateKeys,
   buildHandoffWorkbook,
   buildReadme,
   handoffSummary,
@@ -698,7 +699,11 @@ async function handoffRowsFor(req) {
   const batches = requestedBatches(req);
   const all = await listAllAlumni({ batches });
   const records = all.filter((r) => r.approval?.approved);
-  const { rows, newCodes } = buildHandoffRows(records, { allRecords: all });
+  const { followUpOptions } = await getSettings();
+  const { rows, newCodes } = buildHandoffRows(records, {
+    allRecords: all,
+    deceasedStates: deceasedStateKeys(followUpOptions)
+  });
   if (newCodes.length) {
     await bulkSet(config.collections.alumni, newCodes.map((c) => ({ id: c.id, data: { handoffCode: c.handoffCode } })), { merge: true });
   }
