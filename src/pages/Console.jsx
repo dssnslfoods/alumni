@@ -1473,6 +1473,7 @@ function ImportExport({ canReset }) {
             <option value="withPhoto">มีรูปถ่าย</option>
             <option value="withoutPhoto">ยืนยันแล้วแต่ไม่มีรูป</option>
             <option value="withContacts">มีช่องทางติดต่อ</option>
+            <option value="withEmail">มี Email</option>
           </select>
         </label>
         <button className="next compact-btn" onClick={exportExcel} disabled={progress?.phase === "exporting"}>

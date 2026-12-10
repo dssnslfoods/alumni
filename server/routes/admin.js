@@ -669,6 +669,7 @@ router.get("/export.xlsx", requirePermission("alumni.export"), route(async (req,
   else if (filter === "withPhoto") records = records.filter((r) => r.photo?.choice === "upload");
   else if (filter === "withoutPhoto") records = records.filter((r) => r.status === "submitted" && r.photo?.choice !== "upload");
   else if (filter === "withContacts") records = records.filter((r) => (r.contacts || []).length > 0);
+  else if (filter === "withEmail") records = records.filter((r) => (r.contacts || []).some((c) => c.type === "email"));
 
   await audit(req, "alumni.export", { meta: { count: records.length, batches: batches.length ? batches : "all", includeOutreach, filter: filter || "all" } });
   const suffix = batches.length === 1 ? `-batch-${batches[0]}` : batches.length ? `-${batches.length}batches` : "";
